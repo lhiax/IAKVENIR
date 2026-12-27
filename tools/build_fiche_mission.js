@@ -8,10 +8,12 @@ const path = require('path');
 const cp = require('child_process');
 
 const args = process.argv.slice(2);
-if (args.length < 1) { console.error('usage: node build_fiche_mission.js <reservation.json> <dossier_sortie>'); process.exit(1); }
-const r = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+const filenameOnly = args[0] === '--filename';
+if (args.length < 1 || (filenameOnly && args.length < 2)) { console.error('usage: node build_fiche_mission.js <reservation.json> <dossier_sortie>  OU  node build_fiche_mission.js --filename <reservation.json>'); process.exit(1); }
+const jsonPath = filenameOnly ? args[1] : args[0];
+const r = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
 const wd = process.cwd();
-const outDir = args[1] || wd;
+const outDir = filenameOnly ? wd : (args[1] || wd);
 
 const AMBIANCE = {
   'silence': 'Silence (Protocole Furtif)',
@@ -106,6 +108,7 @@ if (m) { datePart = m[3] + '-' + pad2(m[2]) + '-' + pad2(m[1]); timePart = pad2(
 else { datePart = created.ymd; timePart = created.hm; }
 
 const fname = (filePart(nom).toUpperCase() || 'CLIENT') + '_' + (filePart(prenom) || 'Passager') + '_' + datePart + '_' + timePart + '_' + communeOf(r.pickup) + '_' + communeOf(r.drop) + '.pdf';
+if (filenameOnly) { console.log(fname); process.exit(0); }
 
 const P = [];
 P.push('#set page(width: 210mm, height: 297mm, margin: 0pt, fill: white)');
