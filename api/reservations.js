@@ -78,6 +78,7 @@ export default async function handler(req, res) {
       const id = 'res_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 
       let photoStored = false;
+      let photoError = '';
       if (photoBuffer) {
         try {
           await put('reservations/photos/' + id + '.jpg', photoBuffer, {
@@ -87,7 +88,8 @@ export default async function handler(req, res) {
           });
           photoStored = true;
         } catch (e) {
-          console.error('[reservations] photo non enregistree', e && e.message);
+          photoError = String((e && e.message) || e).slice(0, 200);
+          console.error('[reservations] photo non enregistree', photoError);
         }
       }
       const paxRaw = parseInt(d['res-pax'], 10);
@@ -111,7 +113,10 @@ export default async function handler(req, res) {
         option_type: text(d['res-opt'], 120),
         ambiance: text(d['res-ambiance'], 120),
         notes: text(d['res-notes'], 4000),
-        photo: photoStored
+        photo: photoStored,
+        photoReceived: Boolean(photoRaw),
+        photoBytes: photoBuffer ? photoBuffer.length : 0,
+        photoError: photoError
       };
 
       await put('reservations/' + id + '.json', JSON.stringify(record), {
