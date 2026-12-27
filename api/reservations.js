@@ -131,6 +131,21 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       if (!isAdmin) return send(res, 401, { success: false, message: 'Non autorisé' });
 
+      // Téléchargement du PDF généré par le bouton du site : GET ?key=...&pdf=res_...
+      const pdfId = url.searchParams.get('pdf') || '';
+      if (pdfId) {
+        if (!/^res_[0-9]+_[a-z0-9]+$/.test(pdfId)) return send(res, 400, { success: false, message: 'Identifiant invalide' });
+        const gotPdf = await get('reservations/pdfs/' + pdfId + '.pdf', { access: 'private' });
+        if (!gotPdf || gotPdf.statusCode !== 200) return send(res, 404, { success: false, message: 'PDF introuvable' });
+        const pdfBuf = Buffer.from(await new Response(gotPdf.stream).arrayBuffer());
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'inline; filename="' + pdfId + '.pdf"');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(pdfBuf);
+        return;
+      }
+
       // Téléchargement de la photo d'une réservation : GET ?key=...&photo=res_...
       const photoId = url.searchParams.get('photo') || '';
       if (photoId) {
@@ -153,6 +168,13 @@ export default async function handler(req, res) {
         cursor = page.hasMore ? page.cursor : undefined;
       } while (cursor);
 
+      const pdfById = {};
+      for (const b of blobs) {
+        if (b.pathname.startsWith('reservations/pdfs/') && b.pathname.endsWith('.pdf')) {
+          pdfById[b.pathname.slice('reservations/pdfs/'.length, -4)] = b.uploadedAt || true;
+        }
+      }
+
       const reservations = [];
       for (const b of blobs) {
         if (!b.pathname.endsWith('.json')) continue;
@@ -160,7 +182,10 @@ export default async function handler(req, res) {
           const got = await get(b.pathname, { access: 'private' });
           if (!got || got.statusCode !== 200) continue;
           const raw = await new Response(got.stream).text();
-          reservations.push(JSON.parse(raw));
+          const rec = JSON.parse(raw);
+          rec.pdf = Object.prototype.hasOwnProperty.call(pdfById, rec.id);
+          if (rec.pdf) rec.pdfUploadedAt = pdfById[rec.id];
+          reservations.push(rec);
         } catch (e) {
           console.error('[reservations] lecture impossible', b.pathname, e && e.message);
         }
@@ -179,6 +204,7 @@ export default async function handler(req, res) {
       if (!/^res_[0-9]+_[a-z0-9]+$/.test(id)) return send(res, 400, { success: false, message: 'Identifiant invalide' });
       await del('reservations/' + id + '.json');
       try { await del('reservations/photos/' + id + '.jpg'); } catch (e) { /* photo absente */ }
+      try { await del('reservations/pdfs/' + id + '.pdf'); } catch (e) { /* pdf absent */ }
       return send(res, 200, { success: true, deleted: id });
     }
 
