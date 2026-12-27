@@ -62,7 +62,34 @@ export default async function handler(req, res) {
       if (pickup.length < 5) return send(res, 400, { success: false, message: 'Adresse de départ trop courte ou incohérente' });
       if (drop.length < 5) return send(res, 400, { success: false, message: 'Destination trop courte ou incohérente' });
 
+      // Photo Face ID (data URL) : optionnelle, stockée à part dans le Blob privé
+      const photoRaw = typeof d['res-photo'] === 'string' ? d['res-photo'] : '';
+      let photoBuffer = null;
+      let photoContentType = 'image/jpeg';
+      if (photoRaw) {
+        const m = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(photoRaw);
+        if (m) {
+          photoContentType = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
+          photoBuffer = Buffer.from(m[2].replace(/\s/g, ''), 'base64');
+          if (photoBuffer.length < 100 || photoBuffer.length > 4 * 1024 * 1024) photoBuffer = null;
+        }
+      }
+
       const id = 'res_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+
+      let photoStored = false;
+      if (photoBuffer) {
+        try {
+          await put('reservations/photos/' + id + '.jpg', photoBuffer, {
+            access: 'private',
+            addRandomSuffix: false,
+            contentType: photoContentType
+          });
+          photoStored = true;
+        } catch (e) {
+          console.error('[reservations] photo non enregistree', e && e.message);
+        }
+      }
       const paxRaw = parseInt(d['res-pax'], 10);
 
       const record = {
@@ -83,7 +110,8 @@ export default async function handler(req, res) {
         arrival_datetime: text(d['res-arrival-datetime'], 100),
         option_type: text(d['res-opt'], 120),
         ambiance: text(d['res-ambiance'], 120),
-        notes: text(d['res-notes'], 4000)
+        notes: text(d['res-notes'], 4000),
+        photo: photoStored
       };
 
       await put('reservations/' + id + '.json', JSON.stringify(record), {
@@ -98,6 +126,20 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       if (!isAdmin) return send(res, 401, { success: false, message: 'Non autorisé' });
 
+      // Téléchargement de la photo d'une réservation : GET ?key=...&photo=res_...
+      const photoId = url.searchParams.get('photo') || '';
+      if (photoId) {
+        if (!/^res_[0-9]+_[a-z0-9]+$/.test(photoId)) return send(res, 400, { success: false, message: 'Identifiant invalide' });
+        const gotPhoto = await get('reservations/photos/' + photoId + '.jpg', { access: 'private' });
+        if (!gotPhoto || gotPhoto.statusCode !== 200) return send(res, 404, { success: false, message: 'Photo introuvable' });
+        const buf = Buffer.from(await new Response(gotPhoto.stream).arrayBuffer());
+        res.statusCode = 200;
+        res.setHeader('Content-Type', (gotPhoto.blob && gotPhoto.blob.contentType) || 'image/jpeg');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(buf);
+        return;
+      }
+
       const blobs = [];
       let cursor;
       do {
@@ -108,6 +150,7 @@ export default async function handler(req, res) {
 
       const reservations = [];
       for (const b of blobs) {
+        if (!b.pathname.endsWith('.json')) continue;
         try {
           const got = await get(b.pathname, { access: 'private' });
           if (!got || got.statusCode !== 200) continue;
@@ -130,6 +173,7 @@ export default async function handler(req, res) {
       const id = url.searchParams.get('id') || '';
       if (!/^res_[0-9]+_[a-z0-9]+$/.test(id)) return send(res, 400, { success: false, message: 'Identifiant invalide' });
       await del('reservations/' + id + '.json');
+      try { await del('reservations/photos/' + id + '.jpg'); } catch (e) { /* photo absente */ }
       return send(res, 200, { success: true, deleted: id });
     }
 
