@@ -2587,6 +2587,12 @@
                 'res-notes': getVal('res-notes')
             };
 
+            // Photo Face ID (capture camera) : jointe a la demande si elle est affichee
+            const photoEl = document.getElementById('webcam-result');
+            if (photoEl && !photoEl.classList.contains('hidden') && photoEl.src && photoEl.src.startsWith('data:image')) {
+                data['res-photo'] = photoEl.src;
+            }
+
             try {
                 const response = await fetch('/api/reservations', {
                     method: 'POST',
