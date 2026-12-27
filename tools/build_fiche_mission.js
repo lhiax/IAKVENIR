@@ -55,7 +55,14 @@ function communeOf(addr) {
   const parts = String(addr || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
   let idx = -1;
   for (let i = 0; i < parts.length; i++) { if (/\b\d{5}\b/.test(parts[i])) { idx = i; break; } }
-  let c = idx > 0 ? parts[idx - 1] : (parts[0] || '');
+  let c = '';
+  if (idx > 0) { c = parts[idx - 1]; }
+  else {
+    const p = parts.slice();
+    if (p.length && /^(France|FR|Deutschland|Germany|Belgique|Belgium|Luxembourg|Suisse|Switzerland|Schweiz)$/i.test(p[p.length - 1])) p.pop();
+    if (p.length >= 2 && (/^\d/.test(p[0]) || /^(rue|avenue|av\.?|route|rte|chemin|impasse|boulevard|bd|place|quai|all[ée]e|faubourg|lotissement|lieu-dit|domaine|hameau)\b/i.test(p[0]))) { c = p[p.length - 1]; }
+    else { c = p[0] || ''; }
+  }
   c = c.replace(/\([^)]*\)/g, '').trim();
   return filePart(c) || 'Commune';
 }
