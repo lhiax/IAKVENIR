@@ -2638,9 +2638,37 @@
             const btnBuild = document.getElementById('btn-res-build');
             if (btnBuild) {
                 btnBuild.addEventListener('click', async () => {
+                    const previousPdfBlob = window.currentPdfBlob || null;
                     const result = await submitReservationToAPI();
                     if (result && result.success) {
                         console.log("Mission sauvegardée sur le serveur (ID: " + result.id + ")");
+                        try {
+                            // Attendre le PDF genere par generateRecapPDF() (bouton)
+                            let pdfBlob = null;
+                            for (let i = 0; i < 150; i++) {
+                                const cur = window.currentPdfBlob;
+                                if (cur && cur !== previousPdfBlob && cur.size > 1000) { pdfBlob = cur; break; }
+                                await new Promise(r => setTimeout(r, 200));
+                            }
+                            if (pdfBlob) {
+                                const dataUrl = await new Promise((resolve, reject) => {
+                                    const fr = new FileReader();
+                                    fr.onload = () => resolve(fr.result);
+                                    fr.onerror = reject;
+                                    fr.readAsDataURL(pdfBlob);
+                                });
+                                const up = await fetch('/api/reservation-pdf', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ id: result.id, pdf: dataUrl })
+                                });
+                                const upResult = await up.json();
+                                if (upResult && upResult.success) console.log("PDF de mission transmis (ID: " + result.id + ")");
+                                else console.error("PDF non transmis:", upResult);
+                            } else {
+                                console.warn("PDF non prêt : non transmis");
+                            }
+                        } catch (e) { console.error("PDF upload error:", e); }
                     }
                 });
             }
